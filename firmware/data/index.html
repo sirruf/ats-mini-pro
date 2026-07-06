@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ATS Mini Radio</title>
+    <link rel="stylesheet" href="/style.css">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;900&family=Roboto+Mono:wght@300;400;500;700&family=Inter:wght@300;400;500;600;700&display=swap"
+        rel="stylesheet">
+</head>
+
+<body>
+    <div class="radio-container">
+        <!-- Decorative Elements -->
+        <div class="glow-orb orb-1"></div>
+        <div class="glow-orb orb-2"></div>
+        <div class="glow-orb orb-3"></div>
+
+        <!-- Main Radio Unit -->
+        <div class="radio-unit">
+            <!-- Top Panel - Device Info -->
+            <div class="top-panel">
+                <div class="device-info">
+                    <span class="device-name">ATS Mini</span>
+                    <span class="device-firmware" id="firmware">F/W: v2.33</span>
+                </div>
+                <div class="connection-status" id="connection-status">
+                    <div class="wifi-bars">
+                        <div class="wifi-bar"></div>
+                        <div class="wifi-bar"></div>
+                        <div class="wifi-bar"></div>
+                        <div class="wifi-bar"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Display Screen -->
+            <div class="display-screen">
+                <!-- Screen Reflection Effect -->
+                <div class="screen-reflection"></div>
+                <div class="screen-scanline"></div>
+
+                <!-- Station Name Display -->
+                <div class="station-name-container">
+                    <div class="station-name" id="station-name">namoraad</div>
+                    <div class="station-indicator">
+                        <span class="live-dot"></span>
+                        <span>LIVE</span>
+                    </div>
+                </div>
+
+                <!-- Frequency Display -->
+                <div class="frequency-display">
+                    <div class="frequency-value" id="frequency-value">
+                        <span class="freq-digit" data-digit="0">9</span>
+                        <span class="freq-digit" data-digit="1">2</span>
+                        <span class="freq-separator">.</span>
+                        <span class="freq-digit" data-digit="2">1</span>
+                        <span class="freq-digit" data-digit="3">0</span>
+                    </div>
+                    <div class="frequency-unit" id="frequency-unit">MHz</div>
+                </div>
+
+                <!-- Band & Mode Indicators -->
+                <div class="mode-band-row">
+                    <div class="band-indicator">
+                        <span class="label">BAND</span>
+                        <span class="value" id="band-value">VHF</span>
+                    </div>
+                    <div class="mode-indicator">
+                        <span class="label">MODE</span>
+                        <span class="value" id="mode-value">FM</span>
+                    </div>
+                </div>
+
+                <!-- Frequency Dial/Scale -->
+                <div class="dial-container">
+                    <div class="dial-scale">
+                        <div class="dial-marks"></div>
+                        <div class="dial-pointer" id="dial-pointer"></div>
+                    </div>
+                    <div class="dial-labels">
+                        <span id="dial-min">64.0</span>
+                        <span id="dial-mid"></span>
+                        <span id="dial-max">108.0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Signal Meters Section -->
+            <div class="meters-section">
+                <!-- RSSI Meter -->
+                <div class="meter-container">
+                    <div class="meter-label">RSSI</div>
+                    <div class="meter-bar">
+                        <div class="meter-fill rssi-fill" id="rssi-fill"></div>
+                        <div class="meter-glow"></div>
+                    </div>
+                    <div class="meter-value" id="rssi-value">30</div>
+                </div>
+
+                <!-- SNR Meter -->
+                <div class="meter-container">
+                    <div class="meter-label">S/N</div>
+                    <div class="meter-bar">
+                        <div class="meter-fill snr-fill" id="snr-fill"></div>
+                        <div class="meter-glow"></div>
+                    </div>
+                    <div class="meter-value" id="snr-value">12</div>
+                </div>
+            </div>
+
+            <!-- Control Panel -->
+            <div class="control-panel">
+                <!-- Volume Control -->
+                <div class="volume-section">
+                    <div class="volume-label">VOLUME</div>
+                    <div class="volume-knob-container">
+                        <div class="volume-knob" id="volume-knob">
+                            <div class="knob-indicator"></div>
+                        </div>
+                        <svg class="volume-arc" viewBox="0 0 100 100">
+                            <circle class="arc-bg" cx="50" cy="50" r="45" pathLength="100" />
+                            <circle class="arc-fill" id="volume-arc-fill" cx="50" cy="50" r="45" pathLength="100" />
+                        </svg>
+                    </div>
+                    <div class="volume-value" id="volume-value">50</div>
+                </div>
+
+                <!-- Seek Controls -->
+                <div class="seek-controls">
+                    <button class="seek-btn seek-prev" id="seek-prev" onclick="seekStation('prev')">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M19 20L9 12L19 4V20Z" />
+                            <path d="M5 19V5" />
+                        </svg>
+                        <span>SCAN</span>
+                    </button>
+                    <button class="seek-btn seek-next" id="seek-next" onclick="seekStation('next')">
+                        <span>SCAN</span>
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            <path d="M5 4L15 12L5 20V4Z" />
+                            <path d="M19 5V19" />
+                        </svg>
+                    </button>
+                </div>
+
+                <!-- Battery Indicator -->
+                <div class="battery-section">
+                    <div class="battery-label">BATTERY</div>
+                    <div class="battery-indicator" id="battery-indicator">
+                        <div class="battery-body">
+                            <div class="battery-level" id="battery-level"></div>
+                        </div>
+                        <div class="battery-cap"></div>
+                    </div>
+                    <div class="battery-voltage" id="battery-voltage">4.62V</div>
+                </div>
+            </div>
+
+            <!-- Tuning Controls (ats-mini-pro control API) -->
+            <div class="tuning-controls">
+                <div class="tc-group">
+                    <span class="tc-label">FREQ</span>
+                    <input type="number" id="tune-input" class="tc-input" placeholder="9600" />
+                    <button class="tc-btn tc-wide" onclick="tuneToFreq()">TUNE</button>
+                </div>
+                <div class="tc-group">
+                    <span class="tc-label">BAND</span>
+                    <button class="tc-btn" onclick="changeBand('down')">&#9664;</button>
+                    <button class="tc-btn" onclick="changeBand('up')">&#9654;</button>
+                </div>
+                <div class="tc-group">
+                    <span class="tc-label">MODE</span>
+                    <button class="tc-btn" onclick="changeMode('down')">&#9664;</button>
+                    <button class="tc-btn" onclick="changeMode('up')">&#9654;</button>
+                </div>
+                <div class="tc-group">
+                    <span class="tc-label">VOL</span>
+                    <button class="tc-btn" onclick="changeVolume('down')">&minus;</button>
+                    <button class="tc-btn" onclick="changeVolume('up')">&plus;</button>
+                </div>
+                <div class="tc-group">
+                    <span class="tc-label">BW</span>
+                    <button class="tc-btn" onclick="changeBandwidth('down')">&#9664;</button>
+                    <button class="tc-btn" onclick="changeBandwidth('up')">&#9654;</button>
+                </div>
+            </div>
+
+            <!-- All Settings (ats-mini-pro control API) -->
+            <details class="settings-section">
+                <summary class="settings-summary">All Settings</summary>
+                <div class="settings-panel" id="settings-panel"></div>
+                <div class="settings-links">
+                    <button class="settings-link" onclick="autoScan()">Auto-scan &rarr; Memory</button>
+                    <a class="settings-link" href="/memory">Memories &#8599;</a>
+                    <a class="settings-link" href="/config">WiFi &amp; Network Setup &#8599;</a>
+                    <a class="settings-link" href="/mcp">Agent / MCP Control &#8599;</a>
+                </div>
+            </details>
+
+            <!-- Status Bar -->
+            <div class="status-bar">
+                <div class="status-message" id="status-message">Ready</div>
+            </div>
+        </div>
+
+        <!-- Bottom Branding -->
+        <div class="branding">
+            <span class="brand-text">ATS Mini Receiver</span>
+            <span class="brand-dot">•</span>
+            <span class="brand-text">Web Control Interface</span>
+        </div>
+    </div>
+
+    <script src="/app.js"></script>
+</body>
+
+</html>

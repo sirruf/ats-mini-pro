@@ -1,0 +1,11 @@
+## Managed component dependencies for ats-mini-pro.
+## These are auto-added to the `main` component's requirements.
+dependencies:
+  idf: ">=5.3,<5.6"
+  # Arduino core as an ESP-IDF component (matches upstream target core 3.3.x)
+  espressif/arduino-esp32: "^3.3.5"
+  # Async web server + AsyncTCP (ESP32Async fork). Pulls esp32async/asynctcp.
+  esp32async/espasyncwebserver: "^3"
+  # LVGL 9 + the Espressif LVGL port (drives our esp_lcd ST7789 i80 panel).
+  espressif/esp_lvgl_port: "^2"
+  lvgl/lvgl: "^9.2.0"

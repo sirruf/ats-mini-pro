@@ -1,0 +1,26 @@
+# --- ESP-IDF build artifacts ---
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig
+firmware/sdkconfig.old
+firmware/dependencies.lock
+
+# --- generated LittleFS image ---
+firmware/littlefs.bin
+*.bin
+
+# --- Python ---
+**/__pycache__/
+**/.venv/
+*.pyc
+
+# --- vendored Arduino libraries: keep only what the build needs ---
+firmware/components/*/examples/
+firmware/components/*/extras/
+firmware/components/*/docs/
+firmware/components/*/_includes/
+firmware/components/*/.git/
+
+# --- misc ---
+.DS_Store
+*.swp

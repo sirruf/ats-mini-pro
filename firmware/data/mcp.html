@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ATS Mini — Agent (MCP) Control</title>
+    <link rel="stylesheet" href="/style.css">
+    <style>
+        .mcp-wrap { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
+        .mcp-wrap h1 { color: #2fe0ff; text-align: center; letter-spacing: 1px; }
+        .mcp-wrap h2 { color: #cfe0f2; font-size: 1rem; margin: 28px 0 10px; letter-spacing: .5px; }
+        .mcp-wrap p, .mcp-wrap li { color: #b8c8db; line-height: 1.5; }
+        .mcp-card {
+            background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.08);
+            border-radius: 12px; padding: 16px; margin: 10px 0;
+        }
+        pre.mcp-code {
+            background: #0a141e; border: 1px solid rgba(47,224,255,.25); border-radius: 10px;
+            padding: 14px; color: #eaf2ff; white-space: pre-wrap; word-break: break-word;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .86rem; margin: 0;
+        }
+        .mcp-btn {
+            display: inline-block; margin-top: 10px; padding: 8px 16px; cursor: pointer;
+            background: #2fe0ff; color: #061018; border: none; border-radius: 8px;
+            font-weight: 600; letter-spacing: .5px; text-decoration: none;
+        }
+        .mcp-btn.ghost { background: transparent; color: #2fe0ff; border: 1px solid rgba(47,224,255,.4); }
+        .mcp-links { text-align: center; margin-top: 22px; }
+        .mcp-links a { color: #2fe0ff; text-decoration: none; margin: 0 10px; }
+        code.inline { color: #2fe0ff; background: rgba(47,224,255,.1); padding: 1px 6px; border-radius: 5px; }
+    </style>
+</head>
+<body>
+    <div class="mcp-wrap">
+        <h1>Agent Control &middot; MCP</h1>
+        <p style="text-align:center">Let an AI agent (Claude Code, OpenAI Codex, …) drive this
+            receiver through the <strong>ats-mini</strong> MCP server, which wraps this device's
+            HTTP API. The skill file below teaches the agent how.</p>
+
+        <h2>1 &middot; Paste this into your agent</h2>
+        <div class="mcp-card">
+            <pre class="mcp-code" id="prompt"></pre>
+            <button class="mcp-btn" onclick="copyPrompt(this)">Copy prompt</button>
+            <a class="mcp-btn ghost" id="skill-link" href="/SKILL.md" target="_blank">Open SKILL.md</a>
+        </div>
+
+        <h2>2 &middot; One-time setup of the MCP server</h2>
+        <div class="mcp-card">
+            <p>Get <code class="inline">ats-mini-mcp</code> (server.py + SKILL.md + README) and register it.
+               For Claude Code:</p>
+            <pre class="mcp-code" id="setup"></pre>
+        </div>
+
+        <div class="mcp-links">
+            <a href="/">&larr; Radio</a>
+            <a href="/SKILL.md" target="_blank">SKILL.md</a>
+            <a href="/config">Network setup</a>
+        </div>
+    </div>
+
+    <script>
+        const host = window.location.host;                 // e.g. 192.168.4.76
+        const ip = window.location.hostname;
+        const skillUrl = `${window.location.protocol}//${host}/SKILL.md`;
+
+        document.getElementById('prompt').textContent =
+`You can control my physical ATS-Mini Pro radio receiver through the "ats-mini" MCP server.
+Read the skill instructions at ${skillUrl} and follow them.
+The receiver is reachable at ${ip} (set ATS_MINI_HOST=${ip} for the MCP server).
+Start by calling get_status, then help me tune / seek / set volume / manage memories.`;
+
+        document.getElementById('setup').textContent =
+`# install the server (see the README in ats-mini-mcp/)
+pip install mcp requests
+
+# register with Claude Code (adjust the paths):
+claude mcp add ats-mini --env ATS_MINI_HOST=${ip} -- \\
+  python /path/to/ats-mini-mcp/server.py
+
+# then drop SKILL.md into  .claude/skills/ats-mini-radio/SKILL.md`;
+
+        function flash(btn) {
+            const t = btn.textContent;
+            btn.textContent = 'Copied!';
+            setTimeout(() => { btn.textContent = t; }, 1500);
+        }
+        function fallbackCopy(text, btn) {
+            // navigator.clipboard is unavailable over plain HTTP; use a temporary textarea.
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            let ok = false;
+            try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+            document.body.removeChild(ta);
+            if (ok) flash(btn);
+            else alert('Copy not supported — select the text manually.');
+        }
+        function copyPrompt(btn) {
+            const text = document.getElementById('prompt').textContent;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(() => flash(btn)).catch(() => fallbackCopy(text, btn));
+            } else {
+                fallbackCopy(text, btn);
+            }
+        }
+    </script>
+</body>
+</html>
