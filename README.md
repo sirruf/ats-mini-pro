@@ -38,6 +38,9 @@ mcp/        MCP server (server.py) + SKILL.md + README — agent control over th
 
 ## Build & flash
 
+**Just want to flash it?** Prebuilt binaries + a `flash.sh` are in
+[`firmware/prebuilt/`](./firmware/prebuilt) — no build needed.
+
 The firmware is built with **ESP-IDF v5.3** (not 5.5+ — arduino-esp32's legacy I2C HAL for
 IDF < 5.4 is what tolerates the SI4735's clock stretching). Arduino core, LVGL and the async web
 server come in as managed components.

@@ -5,9 +5,9 @@ firmware/sdkconfig
 firmware/sdkconfig.old
 firmware/dependencies.lock
 
-# --- generated LittleFS image ---
+# --- generated LittleFS image (dev build in the firmware root; the prebuilt/ binaries
+#     under firmware/prebuilt/ ARE committed for flash-without-build) ---
 firmware/littlefs.bin
-*.bin
 
 # --- Python ---
 **/__pycache__/
