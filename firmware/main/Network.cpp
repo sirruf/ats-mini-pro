@@ -4,6 +4,7 @@
 #include "Utils.h"
 #include "Menu.h"
 #include "Draw.h"
+#include "Ui.h"
 
 #include <WiFi.h>
 #include <WiFiMulti.h>
@@ -13,6 +14,7 @@
 #include <LittleFS.h>
 #include <NTPClient.h>
 #include <ESPmDNS.h>
+#include <memory>
 
 #define CONNECT_TIME  3000  // Time of inactivity to start connecting WiFi
 
@@ -60,6 +62,16 @@ static const String webConfigPage();
 static String webGetStatusJSON();
 static void webApiStatus(AsyncWebServerRequest *request);
 static void webApiSeek(AsyncWebServerRequest *request);
+static void webApiScan(AsyncWebServerRequest *request);
+static void webApiScreenshot(AsyncWebServerRequest *request);
+
+// Controls are refused while a spectrum sweep owns the chip
+template<void (*handler)(AsyncWebServerRequest *)>
+static void webIdle(AsyncWebServerRequest *request)
+{
+  if(sweepBusy()) request->send(409, "application/json", "{\"error\":\"the radio is scanning\"}");
+  else handler(request);
+}
 static void webApiTune(AsyncWebServerRequest *request);
 static void webApiMode(AsyncWebServerRequest *request);
 static void webApiBand(AsyncWebServerRequest *request);
@@ -359,17 +371,19 @@ static void webInit()
   server.on("/api/status", HTTP_GET, webApiStatus);
 
   // API endpoint: GET/POST /api/seek
-  server.on("/api/seek", HTTP_ANY, webApiSeek);
+  server.on("/api/seek", HTTP_ANY, webIdle<webApiSeek>);
+  server.on("/api/scan", HTTP_ANY, webApiScan);
+  server.on("/api/screenshot", HTTP_GET, webApiScreenshot);
 
   // Control API (ats-mini-pro)
-  server.on("/api/tune",      HTTP_ANY, webApiTune);
-  server.on("/api/mode",      HTTP_ANY, webApiMode);
-  server.on("/api/band",      HTTP_ANY, webApiBand);
-  server.on("/api/volume",    HTTP_ANY, webApiVolume);
-  server.on("/api/bandwidth", HTTP_ANY, webApiBandwidth);
+  server.on("/api/tune",      HTTP_ANY, webIdle<webApiTune>);
+  server.on("/api/mode",      HTTP_ANY, webIdle<webApiMode>);
+  server.on("/api/band",      HTTP_ANY, webIdle<webApiBand>);
+  server.on("/api/volume",    HTTP_ANY, webIdle<webApiVolume>);
+  server.on("/api/bandwidth", HTTP_ANY, webIdle<webApiBandwidth>);
   server.on("/api/memory",    HTTP_ANY, webApiMemory);
-  server.on("/api/set",       HTTP_ANY, webApiSet);
-  server.on("/api/autoscan",  HTTP_ANY, webApiAutoscan);
+  server.on("/api/set",       HTTP_ANY, webIdle<webApiSet>);
+  server.on("/api/autoscan",  HTTP_ANY, webIdle<webApiAutoscan>);
 
   // Agent / MCP helper page + the skill file (both live in LittleFS).
   server.on("/mcp", HTTP_ANY, [] (AsyncWebServerRequest *request) {
@@ -1038,6 +1052,10 @@ static void webApiMemory(AsyncWebServerRequest *request)
   }
 
   String action = webParam(request, "action"); action.toLowerCase();
+  if(sweepBusy()) {
+    request->send(409, "application/json", "{\"error\":\"the radio is scanning\"}");
+    return;
+  }
   if(action == "recall") {
     if(!tuneToMemory(&memories[slot])) {
       request->send(400, "application/json", "{\"error\":\"memory slot empty or invalid\"}");
@@ -1117,4 +1135,70 @@ static void webApiAutoscan(AsyncWebServerRequest *request)
 
   prefsRequestSave(SAVE_CUR_BAND);
   request->send(200, "application/json", "{\"found\":" + String(found) + "}");
+}
+
+// GET /api/screenshot — the device screen as a BMP picture
+static void webApiScreenshot(AsyncWebServerRequest *request)
+{
+  size_t size = 0;
+  std::shared_ptr<uint8_t> bmp(uiScreenshot(&size), free);
+  if(!bmp) {
+    request->send(503, "application/json", "{\"error\":\"screenshot failed\"}");
+    return;
+  }
+  // The buffer lives until the response is destroyed
+  request->send(request->beginResponse("image/bmp", size,
+    [bmp, size](uint8_t *buf, size_t maxLen, size_t index) -> size_t {
+      size_t n = size - index;
+      if(n > maxLen) n = maxLen;
+      memcpy(buf, bmp.get() + index, n);
+      return n;
+    }));
+}
+
+// GET/POST /api/scan?from=F&step=S&count=N — start a spectrum sweep (band units, as /api/tune)
+// GET/POST /api/scan?stop=1               — stop it
+// GET      /api/scan?since=K              — progress and the points measured from index K on
+static void webApiScan(AsyncWebServerRequest *request)
+{
+  if(webParam(request, "stop") == "1")
+    sweepStop();
+  else if(webParam(request, "from").length())
+  {
+    long from  = webParam(request, "from").toInt();
+    long step  = webParam(request, "step").toInt();
+    long count = webParam(request, "count").toInt();
+    const Band *band = getCurrentBand();
+    if(step < 1 || step > 1000 || count < 2 || count > SWEEP_MAX ||
+       from < band->minimumFreq || from + step * (count - 1) > band->maximumFreq)
+    {
+      request->send(400, "application/json", "{\"error\":\"bad scan range\"}");
+      return;
+    }
+    if(!sweepRequest(from, step, count))
+    {
+      request->send(409, "application/json", "{\"error\":\"the radio is scanning\"}");
+      return;
+    }
+  }
+
+  static const char *states[] = { "idle", "running", "running", "done", "stopped" };
+  int done = sweepGetDone();
+  long since = webParam(request, "since").toInt();
+  if(since < 0 || since > done) since = 0;
+
+  String rssiList, snrList;
+  for(int i = since; i < done; i++)
+  {
+    if(i > since) { rssiList += ','; snrList += ','; }
+    rssiList += String(sweepGetRSSI(i));
+    snrList  += String(sweepGetSNR(i));
+  }
+
+  String json = String("{\"state\":\"") + states[sweepGetState()] + "\"";
+  json += ",\"from\":" + String(sweepGetFrom()) + ",\"step\":" + String(sweepGetStep());
+  json += ",\"count\":" + String(sweepGetCount()) + ",\"done\":" + String(done);
+  json += ",\"since\":" + String(since);
+  json += ",\"rssi\":[" + rssiList + "],\"snr\":[" + snrList + "]}";
+  request->send(200, "application/json", json);
 }

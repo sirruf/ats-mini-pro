@@ -42,4 +42,4 @@ idf_component_register(
 
 # Upstream firmware carries warnings that arduino-esp32's inherited -Werror would
 # otherwise make fatal. Keep warnings visible but non-fatal.
-target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-error)
+target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-error -Wno-error=format-truncation)

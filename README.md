@@ -15,7 +15,8 @@ replaced by a native `esp_lcd` + LVGL 9 UI, and the new features below were adde
 ## Features
 
 - **LVGL UI** — anti-aliased typography, a custom **Orbitron** frequency font, 9 live color
-  **themes**, an S-unit **S-meter**, and a left **sidebar menu** that keeps the frequency
+  **themes**, a band scale, a segmented S-unit **S-meter** with a signal history graph,
+  STEP / BW / AGC / VOL readouts, and a left **sidebar menu** that keeps the frequency
   visible (great for Seek).
 - **Bandscope** — full-screen **spectrum + waterfall** (green→amber→red), a tuning cursor, and
   automatic re-scan as you pan across the band.
@@ -24,10 +25,30 @@ replaced by a native `esp_lcd` + LVGL 9 UI, and the new features below were adde
   (list/recall/save/clear), a generic `set` for every device setting, and `autoscan`
   (sweep the band → store every station to memory). See [API](#http-control-api).
 - **Web UI in the firmware** — the device serves a full control interface from LittleFS; no
-  external server needed. Themed `/config` (WiFi/login/timezone) and a `/mcp` helper page.
+  external server needed. Includes a **spectrum scan** of the band with a list of found signals
+  (click a peak to tune), signal history, memories, keyboard shortcuts and a tabbed phone layout.
+  Themed `/config` (WiFi/login/timezone) and a `/mcp` helper page.
 - **Serial / BLE** control (single-char protocol, incl. absolute `F<freq>` tune).
 - **Agent control via MCP** — the [`mcp/`](./mcp) server + `SKILL.md` let an agent operate the
   radio through the HTTP API.
+
+## Screenshots
+
+The radio's own screen, in two of the nine themes:
+
+<p>
+  <img src="images/device-main.png" alt="Main screen, Bluesky theme" width="400">
+  <img src="images/device-theme.png" alt="Main screen, Orange theme" width="400">
+</p>
+
+Web UI, served by the radio itself (shown with demo data):
+
+![Web UI on a desktop](images/web-desktop.png)
+
+<p>
+  <img src="images/web-phone-tune.png" alt="Web UI on a phone: tuning" width="300">
+  <img src="images/web-phone-scope.png" alt="Web UI on a phone: spectrum scan" width="300">
+</p>
 
 ## Repository layout
 
@@ -89,6 +110,11 @@ All endpoints return the status JSON (or `{"error": …}`).
 | `GET/POST /api/set` | `name=<setting>&dir=up\|down` (step, squelch, agc, avc, softmute, brightness, calibration, rds, utc, fmregion, theme, ui, sleep, zoom, scroll, …) |
 | `GET /api/memory` · `POST` | list, or `slot=N&action=recall\|save\|clear&name=…` |
 | `GET/POST /api/autoscan` | `clear=0\|1` — sweep band → memory |
+| `GET/POST /api/scan` | `from=F&step=S&count=N` starts a spectrum sweep (band units, up to 500 points); `stop=1` stops it; `since=K` returns progress and the RSSI/SNR points from index K |
+| `GET /api/screenshot` | — returns the device screen as a 320×170 BMP picture |
+
+Sound is muted during a spectrum sweep, and other control requests get HTTP 409 until it ends.
+`/api/scan` returns the sweep JSON and `/api/screenshot` returns a picture, not the status JSON.
 
 ## Agent control (MCP)
 

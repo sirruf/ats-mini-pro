@@ -4,216 +4,231 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0a0a0f">
     <title>ATS Mini Radio</title>
-    <link rel="stylesheet" href="/style.css">
     <link
         href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;900&family=Roboto+Mono:wght@300;400;500;700&family=Inter:wght@300;400;500;600;700&display=swap"
         rel="stylesheet">
+    <link rel="stylesheet" href="/style.css">
 </head>
 
-<body>
-    <div class="radio-container">
-        <!-- Decorative Elements -->
-        <div class="glow-orb orb-1"></div>
-        <div class="glow-orb orb-2"></div>
-        <div class="glow-orb orb-3"></div>
+<body class="offline" data-tab="tune">
+    <header class="topbar">
+        <div class="device-info">
+            <h1 class="device-name">ATS Mini</h1>
+            <span class="device-firmware" id="firmware"></span>
+        </div>
+        <div class="topbar-status">
+            <span class="chip" id="wifi-chip" hidden></span>
+            <span class="chip battery" id="battery-chip" hidden>
+                <span class="battery-body"><span class="battery-level" id="battery-level"></span></span>
+                <span id="battery-voltage"></span>
+            </span>
+            <span class="chip updated">Updated <span id="updated">—</span></span>
+            <button type="button" class="btn help" id="help-button" aria-label="Keyboard shortcuts">?</button>
+            <span class="chip connection" id="connection-status" role="status">
+                <span class="dot"></span><span id="connection-text">Connecting…</span>
+            </span>
+        </div>
+    </header>
 
-        <!-- Main Radio Unit -->
-        <div class="radio-unit">
-            <!-- Top Panel - Device Info -->
-            <div class="top-panel">
-                <div class="device-info">
-                    <span class="device-name">ATS Mini</span>
-                    <span class="device-firmware" id="firmware">F/W: v2.33</span>
+    <div class="offline-banner" id="offline-banner" role="alert" hidden>
+        No connection to radio. Showing the last received values, retrying automatically.
+    </div>
+
+    <main class="deck">
+            <section class="panel display live" aria-label="Receiver display">
+            <div class="display-inner">
+                <div class="station-row">
+                    <div class="station-name" id="station-name">—</div>
+                    <div class="station-tag">STATION</div>
                 </div>
-                <div class="connection-status" id="connection-status">
-                    <div class="wifi-bars">
-                        <div class="wifi-bar"></div>
-                        <div class="wifi-bar"></div>
-                        <div class="wifi-bar"></div>
-                        <div class="wifi-bar"></div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Main Display Screen -->
-            <div class="display-screen">
-                <!-- Screen Reflection Effect -->
-                <div class="screen-reflection"></div>
-                <div class="screen-scanline"></div>
-
-                <!-- Station Name Display -->
-                <div class="station-name-container">
-                    <div class="station-name" id="station-name">namoraad</div>
-                    <div class="station-indicator">
-                        <span class="live-dot"></span>
-                        <span>LIVE</span>
-                    </div>
-                </div>
-
-                <!-- Frequency Display -->
                 <div class="frequency-display">
-                    <div class="frequency-value" id="frequency-value">
-                        <span class="freq-digit" data-digit="0">9</span>
-                        <span class="freq-digit" data-digit="1">2</span>
-                        <span class="freq-separator">.</span>
-                        <span class="freq-digit" data-digit="2">1</span>
-                        <span class="freq-digit" data-digit="3">0</span>
-                    </div>
-                    <div class="frequency-unit" id="frequency-unit">MHz</div>
+                    <div class="frequency-value" id="frequency-value" role="button" tabindex="0"
+                        title="Click to type a frequency, scroll to tune">—</div>
+                    <form class="freq-editor" id="freq-editor" hidden novalidate>
+                        <input type="text" inputmode="decimal" id="freq-edit" class="field" autocomplete="off"
+                            aria-label="New frequency">
+                        <button class="btn accent">OK</button>
+                    </form>
+                    <div class="frequency-unit" id="frequency-unit"></div>
                 </div>
-
-                <!-- Band & Mode Indicators -->
-                <div class="mode-band-row">
-                    <div class="band-indicator">
-                        <span class="label">BAND</span>
-                        <span class="value" id="band-value">VHF</span>
-                    </div>
-                    <div class="mode-indicator">
-                        <span class="label">MODE</span>
-                        <span class="value" id="mode-value">FM</span>
-                    </div>
+                <div class="seek-state" id="seek-state" hidden>
+                    <span id="seek-label" role="status">Seeking…</span> <span id="seek-time"></span>
                 </div>
-
-                <!-- Frequency Dial/Scale -->
-                <div class="dial-container">
+                <dl class="readouts">
+                    <div><dt>BAND</dt><dd id="band-value">—</dd></div>
+                    <div><dt>MODE</dt><dd id="mode-value">—</dd></div>
+                    <div><dt>STEP</dt><dd id="step-value">—</dd></div>
+                    <div><dt>BW</dt><dd id="bw-value">—</dd></div>
+                    <div><dt>AGC/ATT</dt><dd id="agc-value">—</dd></div>
+                    <div><dt>SQUELCH</dt><dd id="squelch-value">—</dd></div>
+                    <div><dt>BFO Hz</dt><dd id="bfo-value">—</dd></div>
+                    <div><dt>VOL</dt><dd id="vol-readout">—</dd></div>
+                </dl>
+                <div class="dial" aria-hidden="true">
                     <div class="dial-scale">
-                        <div class="dial-marks"></div>
-                        <div class="dial-pointer" id="dial-pointer"></div>
+                        <div class="dial-pointer" id="dial-pointer" hidden></div>
                     </div>
                     <div class="dial-labels">
-                        <span id="dial-min">64.0</span>
-                        <span id="dial-mid"></span>
-                        <span id="dial-max">108.0</span>
+                        <span id="dial-min">—</span><span id="dial-mid"></span><span id="dial-max">—</span>
                     </div>
                 </div>
-            </div>
-
-            <!-- Signal Meters Section -->
-            <div class="meters-section">
-                <!-- RSSI Meter -->
-                <div class="meter-container">
-                    <div class="meter-label">RSSI</div>
-                    <div class="meter-bar">
-                        <div class="meter-fill rssi-fill" id="rssi-fill"></div>
-                        <div class="meter-glow"></div>
-                    </div>
-                    <div class="meter-value" id="rssi-value">30</div>
                 </div>
+            </section>
 
-                <!-- SNR Meter -->
-                <div class="meter-container">
-                    <div class="meter-label">S/N</div>
-                    <div class="meter-bar">
-                        <div class="meter-fill snr-fill" id="snr-fill"></div>
-                        <div class="meter-glow"></div>
-                    </div>
-                    <div class="meter-value" id="snr-value">12</div>
+            <section class="panel scope live tab-scope" aria-label="Spectrum and signals">
+                <div class="scope-bar">
+                    <button type="button" class="btn accent" id="scan-start" data-ctl>&#9654; SCAN</button>
+                    <button type="button" class="btn" id="scan-stop" disabled>&#9632; STOP</button>
+                    <label>SPAN <select id="scan-span" class="field"></select></label>
+                    <label class="check"><input type="checkbox" id="scan-repeat"> Repeat</label>
+                    <span class="zoom" role="group" aria-label="Zoom">
+                        <button type="button" class="btn" id="zoom-out" aria-label="Zoom out" disabled>&minus;</button>
+                        <button type="button" class="btn" id="zoom-in" aria-label="Zoom in" disabled>+</button>
+                        <button type="button" class="btn" id="zoom-all" disabled>ALL</button>
+                    </span>
+                    <span class="scope-info" id="scan-info" role="status">Press SCAN to draw the band</span>
                 </div>
-            </div>
+                <p class="scope-note" id="scan-note">&#9888; Sound is muted while scanning (the SI4732 has one
+                    receiver and steps through the band).</p>
+                <canvas id="spectrum" role="img" aria-label="Signal level across the band. Click a peak to tune"></canvas>
+                <div class="found">
+                    <div class="found-head" id="found-head">Signals found on the band are listed here</div>
+                    <div class="found-list" id="found-list"></div>
+                </div>
+                <div class="scope-foot"><span>Click a peak to tune &middot; wheel or pinch to zoom, drag to move</span><span id="scan-cursor"></span></div>
+            </section>
 
-            <!-- Control Panel -->
-            <div class="control-panel">
-                <!-- Volume Control -->
-                <div class="volume-section">
-                    <div class="volume-label">VOLUME</div>
-                    <div class="volume-knob-container">
-                        <div class="volume-knob" id="volume-knob">
-                            <div class="knob-indicator"></div>
-                        </div>
-                        <svg class="volume-arc" viewBox="0 0 100 100">
+        <div class="col col-left">
+            <section class="panel tune tab-tune" aria-labelledby="h-tune">
+                <h2 id="h-tune">Tuning</h2>
+                <div class="pair">
+                    <button class="btn big" id="seek-prev" data-seek="prev">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 20L9 12l10-8zM5 19V5" /></svg>
+                        SEEK DOWN
+                    </button>
+                    <button class="btn big" id="seek-next" data-seek="next">
+                        SEEK UP
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4l10 8-10 8zM19 5v14" /></svg>
+                    </button>
+                </div>
+                <div class="pair">
+                    <button class="btn" id="tune-down" data-ctl data-tune="-1">&minus; STEP</button>
+                    <button class="btn" id="tune-up" data-ctl data-tune="1">+ STEP</button>
+                </div>
+                <form class="tune-form" id="tune-form">
+                    <label for="tune-input">FREQ</label>
+                    <input type="text" inputmode="decimal" id="tune-input" class="field" autocomplete="off" data-ctl>
+                    <button class="btn accent" data-ctl>TUNE</button>
+                </form>
+            </section>
+
+            <section class="panel volume tab-tune" aria-labelledby="h-vol">
+                <h2 id="h-vol">Volume</h2>
+                <div class="volume-row">
+                    <button class="btn square" data-ctl data-vol="-1" aria-label="Volume down">&minus;</button>
+                    <div class="knob-box" id="volume-control" role="slider" tabindex="0" aria-label="Volume"
+                        aria-valuemin="0" aria-valuemax="63" data-ctl>
+                        <svg class="volume-arc" viewBox="0 0 100 100" aria-hidden="true">
                             <circle class="arc-bg" cx="50" cy="50" r="45" pathLength="100" />
                             <circle class="arc-fill" id="volume-arc-fill" cx="50" cy="50" r="45" pathLength="100" />
                         </svg>
+                        <div class="volume-knob" id="volume-knob"><div class="knob-indicator"></div></div>
                     </div>
-                    <div class="volume-value" id="volume-value">50</div>
+                    <div class="volume-value" id="volume-value">—</div>
+                    <button class="btn square" data-ctl data-vol="1" aria-label="Volume up">+</button>
                 </div>
+                <button type="button" class="btn mute" id="mute" aria-pressed="false">MUTE</button>
+            </section>
 
-                <!-- Seek Controls -->
-                <div class="seek-controls">
-                    <button class="seek-btn seek-prev" id="seek-prev" onclick="seekStation('prev')">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M19 20L9 12L19 4V20Z" />
-                            <path d="M5 19V5" />
-                        </svg>
-                        <span>SCAN</span>
-                    </button>
-                    <button class="seek-btn seek-next" id="seek-next" onclick="seekStation('next')">
-                        <span>SCAN</span>
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M5 4L15 12L5 20V4Z" />
-                            <path d="M19 5V19" />
-                        </svg>
-                    </button>
-                </div>
-
-                <!-- Battery Indicator -->
-                <div class="battery-section">
-                    <div class="battery-label">BATTERY</div>
-                    <div class="battery-indicator" id="battery-indicator">
-                        <div class="battery-body">
-                            <div class="battery-level" id="battery-level"></div>
-                        </div>
-                        <div class="battery-cap"></div>
+            <section class="panel signal live tab-signal" aria-label="Signal">
+                <div class="meter">
+                    <span class="meter-label">RSSI</span>
+                    <div class="meter-track">
+                        <div class="meter-bar"><div class="meter-fill rssi-fill" id="rssi-fill"></div></div>
+                        <div class="meter-scale"><span>0</span><span>20</span><span>40</span><span>60</span><span>80</span></div>
                     </div>
-                    <div class="battery-voltage" id="battery-voltage">4.62V</div>
+                    <span class="meter-value"><b id="rssi-value">—</b> <small>dBµV</small></span>
                 </div>
-            </div>
+                <div class="meter">
+                    <span class="meter-label">SNR</span>
+                    <div class="meter-track">
+                        <div class="meter-bar"><div class="meter-fill snr-fill" id="snr-fill"></div></div>
+                        <div class="meter-scale"><span>0</span><span>10</span><span>20</span><span>30</span><span>40</span></div>
+                    </div>
+                    <span class="meter-value"><b id="snr-value">—</b> <small>dB</small></span>
+                </div>
+                <div class="history-head">
+                    <span>LAST 2 MIN</span>
+                    <span class="legend rssi">RSSI 0–80</span>
+                    <span class="legend snr">SNR 0–40</span>
+                </div>
+                <canvas id="history" role="img" aria-label="RSSI and SNR history graph"></canvas>
+            </section>
 
-            <!-- Tuning Controls (ats-mini-pro control API) -->
-            <div class="tuning-controls">
-                <div class="tc-group">
-                    <span class="tc-label">FREQ</span>
-                    <input type="number" id="tune-input" class="tc-input" placeholder="9600" />
-                    <button class="tc-btn tc-wide" onclick="tuneToFreq()">TUNE</button>
-                </div>
-                <div class="tc-group">
-                    <span class="tc-label">BAND</span>
-                    <button class="tc-btn" onclick="changeBand('down')">&#9664;</button>
-                    <button class="tc-btn" onclick="changeBand('up')">&#9654;</button>
-                </div>
-                <div class="tc-group">
-                    <span class="tc-label">MODE</span>
-                    <button class="tc-btn" onclick="changeMode('down')">&#9664;</button>
-                    <button class="tc-btn" onclick="changeMode('up')">&#9654;</button>
-                </div>
-                <div class="tc-group">
-                    <span class="tc-label">VOL</span>
-                    <button class="tc-btn" onclick="changeVolume('down')">&minus;</button>
-                    <button class="tc-btn" onclick="changeVolume('up')">&plus;</button>
-                </div>
-                <div class="tc-group">
-                    <span class="tc-label">BW</span>
-                    <button class="tc-btn" onclick="changeBandwidth('down')">&#9664;</button>
-                    <button class="tc-btn" onclick="changeBandwidth('up')">&#9654;</button>
-                </div>
-            </div>
+            <nav class="panel radio-links tab-signal" aria-label="Radio pages">
+            <button type="button" class="btn" id="settings-button">All Settings</button>
+            <button type="button" class="btn" id="autoscan" data-ctl>Auto-scan &rarr; Mem</button>
+            <a class="btn" href="/memory">Memories &#8599;</a>
+            <a class="btn" href="/config">WiFi Setup &#8599;</a>
+            <a class="btn" href="/mcp">MCP Control &#8599;</a>
+            <a class="btn" href="/api/screenshot" target="_blank" rel="noopener">Screenshot &#8599;</a>
+        </nav>
 
-            <!-- All Settings (ats-mini-pro control API) -->
-            <details class="settings-section">
-                <summary class="settings-summary">All Settings</summary>
-                <div class="settings-panel" id="settings-panel"></div>
-                <div class="settings-links">
-                    <button class="settings-link" onclick="autoScan()">Auto-scan &rarr; Memory</button>
-                    <a class="settings-link" href="/memory">Memories &#8599;</a>
-                    <a class="settings-link" href="/config">WiFi &amp; Network Setup &#8599;</a>
-                    <a class="settings-link" href="/mcp">Agent / MCP Control &#8599;</a>
-                </div>
-            </details>
-
-            <!-- Status Bar -->
-            <div class="status-bar">
-                <div class="status-message" id="status-message">Ready</div>
-            </div>
         </div>
 
-        <!-- Bottom Branding -->
-        <div class="branding">
-            <span class="brand-text">ATS Mini Receiver</span>
-            <span class="brand-dot">•</span>
-            <span class="brand-text">Web Control Interface</span>
+        <div class="col col-right">
+            <section class="panel receiver tab-bands" aria-labelledby="h-radio">
+                <h2 id="h-radio">Receiver</h2>
+                <div class="selectors" id="selectors"></div>
+            </section>
+
+            <section class="panel memory tab-memory" aria-labelledby="h-mem">
+                <h2 id="h-mem">Memory <span class="count" id="memory-count"></span></h2>
+                <form class="memory-form" id="memory-form">
+                    <label>SLOT<input type="number" id="memory-slot" class="field" min="1" max="99" required data-mem></label>
+                    <label class="grow">NAME<input type="text" id="memory-name" class="field" maxlength="9"
+                            placeholder="optional" autocomplete="off" data-mem></label>
+                    <button class="btn accent" data-mem>SAVE</button>
+                </form>
+                <div class="memory-box">
+                    <ul class="memory-list" id="memory-list"></ul>
+                    <p class="memory-empty" id="memory-empty">Loading…</p>
+                </div>
+            </section>
+
         </div>
-    </div>
+    </main>
+
+    <nav class="tabs" aria-label="Sections">
+        <button type="button" class="btn" data-tab="tune" aria-pressed="true">Tune</button>
+        <button type="button" class="btn" data-tab="scope" aria-pressed="false">Scope</button>
+        <button type="button" class="btn" data-tab="signal" aria-pressed="false">Signal</button>
+        <button type="button" class="btn" data-tab="bands" aria-pressed="false">Bands</button>
+        <button type="button" class="btn" data-tab="memory" aria-pressed="false">Memory</button>
+    </nav>
+
+    <dialog class="shortcuts settings" id="settings-dialog" aria-labelledby="h-settings">
+        <h2 id="h-settings">All Settings</h2>
+        <div class="settings-panel" id="settings-panel"></div>
+        <form method="dialog"><button class="btn accent">CLOSE</button></form>
+    </dialog>
+
+
+    <dialog class="shortcuts" id="shortcuts" aria-labelledby="h-keys">
+        <h2 id="h-keys">Keyboard shortcuts</h2>
+        <dl>
+            <dt>&larr; &rarr;</dt><dd>Tune one step down / up</dd>
+            <dt>&uarr; &darr;</dt><dd>Volume up / down</dd>
+            <dt>PgUp / PgDn</dt><dd>Seek up / down</dd>
+            <dt>Enter</dt><dd>Type a frequency (Esc cancels)</dd>
+            <dt>?</dt><dd>This list</dd>
+        </dl>
+        <form method="dialog"><button class="btn accent">CLOSE</button></form>
+    </dialog>
+
+    <div class="toast" id="status-message" role="status" aria-live="polite"></div>
 
     <script src="/app.js"></script>
 </body>

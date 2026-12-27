@@ -994,6 +994,9 @@ void loop()
   // Tick NETWORK time, connecting to WiFi if requested
   netTickTime();
 
+  // Run a spectrum sweep if the web page asked for one (blocks while sweeping)
+  needRedraw |= sweepTickTime();
+
   // Run clock
   needRedraw |= clockTickTime();
 

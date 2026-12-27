@@ -1,6 +1,7 @@
 #ifndef UI_H
 #define UI_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 // Number of option rows shown in the sidebar menu (also the scroll-window size).
@@ -37,10 +38,17 @@ bool uiScanMode();
 // Show a "Scanning..." indicator and paint it immediately, before a blocking scanRun().
 void uiScanBusy();
 
+// Remove that indicator after a sweep requested by the web page.
+void uiScanDone();
+
 // Append the latest sweep (scanData[]) as a new waterfall row + flag the canvas dirty.
 void uiScopePush();
 
 // Force a full LVGL redraw (called on wake from display sleep).
 void uiWake();
+
+// Render the current screen as a BMP file into a new PSRAM buffer. The caller frees it
+// with free(). Returns NULL on failure.
+uint8_t *uiScreenshot(size_t *size);
 
 #endif // UI_H

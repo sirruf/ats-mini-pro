@@ -1,6 +1,7 @@
 #include "Common.h"
 #include "Utils.h"
 #include "Menu.h"
+#include "Ui.h"
 
 // Tuning delays after rx.setFrequency()
 #define TUNE_DELAY_DEFAULT 30
@@ -166,4 +167,78 @@ void scanRun(uint16_t centerFreq, uint16_t step)
   muteOn(MUTE_TEMP, false);
   // Restore tuning delay
   rx.setMaxDelaySetFrequency(TUNE_DELAY_DEFAULT);
+}
+
+//
+// ---- Web spectrum sweep (GET /api/scan) ----
+// The web task only asks for a sweep; the main loop runs it, so that the chip and
+// the screen are never used from two tasks at once. The device bandscope data
+// (scanData[]) is left alone.
+//
+static uint8_t  sweepRSSI[SWEEP_MAX];
+static uint8_t  sweepSNR[SWEEP_MAX];
+static volatile uint8_t  sweepState = SWEEP_IDLE;
+static volatile bool     sweepStopAsked = false;
+static volatile uint16_t sweepDone = 0;
+static uint16_t sweepFrom, sweepStep, sweepCount;
+
+bool sweepBusy()             { return sweepState==SWEEP_PENDING || sweepState==SWEEP_RUNNING; }
+uint8_t  sweepGetState()     { return sweepState; }
+uint16_t sweepGetFrom()      { return sweepFrom; }
+uint16_t sweepGetStep()      { return sweepStep; }
+uint16_t sweepGetCount()     { return sweepCount; }
+uint16_t sweepGetDone()      { return sweepDone; }
+uint8_t  sweepGetRSSI(int i) { return sweepRSSI[i]; }
+uint8_t  sweepGetSNR(int i)  { return sweepSNR[i]; }
+void sweepStop()             { if(sweepBusy()) sweepStopAsked = true; }
+
+// The caller checks that all frequencies are inside the current band
+bool sweepRequest(uint16_t from, uint16_t step, uint16_t count)
+{
+  if(sweepBusy() || !step || count<2 || count>SWEEP_MAX) return(false);
+  sweepFrom = from;
+  sweepStep = step;
+  sweepCount = count;
+  sweepDone = 0;
+  sweepStopAsked = false;
+  sweepState = SWEEP_PENDING;
+  return(true);
+}
+
+// Called from loop(). Returns true after a sweep, so that the screen gets redrawn.
+bool sweepTickTime()
+{
+  if(sweepState!=SWEEP_PENDING) return(false);
+  sweepState = SWEEP_RUNNING;
+
+  uiScanBusy();
+  rx.setMaxDelaySetFrequency(currentMode == FM ? TUNE_DELAY_FM : TUNE_DELAY_AM_SSB);
+  muteOn(MUTE_TEMP, true);
+  seekStop = false;
+  uint16_t curFreq = rx.getFrequency();
+
+  // Turning or pressing the knob stops the sweep too
+  for(int i=0 ; i<sweepCount && !sweepStopAsked && !checkStopSeeking() ; i++)
+  {
+    rx.setFrequency(sweepFrom + sweepStep * i); // Implies tuning delay
+    for(int n=0 ; n<20 ; n++)
+    {
+      rx.getStatus(0, 0);
+      if(rx.getTuneCompleteTriggered()) break;
+      delay(SCAN_POLL_TIME);
+    }
+    rx.getCurrentReceivedSignalQuality();
+    sweepRSSI[i] = rx.getCurrentRSSI();
+    sweepSNR[i]  = rx.getCurrentSNR();
+    sweepDone = i + 1;
+  }
+
+  rx.setFrequency(curFreq);
+  muteOn(MUTE_TEMP, false);
+  rx.setMaxDelaySetFrequency(TUNE_DELAY_DEFAULT);
+  // Knob turns made to stop the sweep must not retune the radio afterwards
+  consumeEncoderCounts();
+  uiScanDone();
+  sweepState = sweepDone>=sweepCount? SWEEP_DONE : SWEEP_STOPPED;
+  return(true);
 }

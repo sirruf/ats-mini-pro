@@ -14,7 +14,7 @@
 #define AUTHORS_LINE3  "Goshante, G8PTN (Dave), R9UCL (Max Arnold),"
 #define AUTHORS_LINE4  "Marat Fayzullin"
 
-#define VER_APP        233  // Firmware version
+#define VER_APP        240  // Firmware version
 #define VER_SETTINGS   71   // Settings version
 #define VER_MEMORIES   71   // Memories version
 #define VER_BANDS      72   // Bands version
@@ -201,6 +201,25 @@ uint8_t  scanRawMinRSSI();
 uint8_t  scanRawMaxRSSI();
 uint8_t  scanRawMinSNR();
 uint8_t  scanRawMaxSNR();
+
+// Scan.c: sweep requested by the web page (spectrum and waterfall)
+#define SWEEP_MAX     500
+#define SWEEP_IDLE    0
+#define SWEEP_PENDING 1
+#define SWEEP_RUNNING 2
+#define SWEEP_DONE    3
+#define SWEEP_STOPPED 4
+bool sweepRequest(uint16_t from, uint16_t step, uint16_t count);
+void sweepStop();
+bool sweepBusy();
+bool sweepTickTime();
+uint8_t  sweepGetState();
+uint16_t sweepGetFrom();
+uint16_t sweepGetStep();
+uint16_t sweepGetCount();
+uint16_t sweepGetDone();
+uint8_t  sweepGetRSSI(int i);
+uint8_t  sweepGetSNR(int i);
 
 // Station.c
 const char *getStationName();

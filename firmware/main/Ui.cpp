@@ -63,7 +63,26 @@ static lv_obj_t *s_lblFreq  = nullptr;   // big frequency
 static lv_obj_t *s_lblUnit  = nullptr;   // MHz/kHz
 static lv_obj_t *s_lblStn   = nullptr;   // RDS station
 static lv_obj_t *s_lblSig   = nullptr;   // S-value + SNR (above the meter)
-static lv_obj_t *s_meter    = nullptr;   // S-meter bar
+
+// Instruments: band scale, segmented S-meter and signal history share one canvas
+#define INS_Y    62                       // canvas top inside the main area
+#define INS_H    50
+#define SEGS     16                       // getStrength() 1..17 (10=S9, 17=S9+60)
+#define HIST_N   44                       // signal history samples, 2px each
+#define HIST_MS  500                      // sampling period (~22 s on screen)
+#define CELLS    4                        // STEP / BW / AGC / VOL
+static lv_obj_t *s_ins       = nullptr;
+static uint16_t *s_insBuf    = nullptr;   // RGB565 canvas pixels (PSRAM)
+static lv_obj_t *s_lblMin    = nullptr;   // band edges
+static lv_obj_t *s_lblMax    = nullptr;
+static lv_obj_t *s_lblScale[8] = {nullptr};
+static lv_obj_t *s_cellCap[CELLS] = {nullptr};
+static lv_obj_t *s_cellVal[CELLS] = {nullptr};
+static uint8_t   s_hist[HIST_N] = {0};
+static uint32_t  s_histAt    = 0;
+static int       s_mainW     = PANEL_W;   // current main area width
+static const char *const SCALE_TXT[8] = {"1", "3", "5", "7", "9", "+20", "+40", "+60"};
+static const uint8_t     SCALE_SEG[8] = { 1,   3,   5,   7,   9,   11,    13,    15  };
 
 // Left sidebar: shows the info panel (VFO mode) or the menu/setting (menu mode)
 #define MENU_ROWS UI_MENU_ROWS
@@ -116,12 +135,24 @@ static inline lv_color_t rgb565_to_lv(uint16_t c)
   return lv_color_make((r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2));
 }
 
+// Some themes have a highlight too dark for text on the background (deep blue on black).
+// Blend it towards the text colour until the brightness difference is comfortable.
+static int luma(lv_color_t c) { return (c.red * 77 + c.green * 151 + c.blue * 28) >> 8; }
+
+static lv_color_t readableOnBg(lv_color_t c)
+{
+  lv_color_t out = c;
+  for(int k = 32; k < 256 && abs(luma(out) - luma(g_bg)) < 135; k += 32)
+    out = lv_color_mix(g_text, c, k);
+  return out;
+}
+
 static void uiLoadThemeColors()
 {
   const ColorTheme &t = theme[themeIdx];
   g_bg     = rgb565_to_lv(t.bg);
   g_text   = rgb565_to_lv(t.freq_text);
-  g_accent = rgb565_to_lv(t.menu_hl_bg);
+  g_accent = readableOnBg(rgb565_to_lv(t.menu_hl_bg));
   g_muted  = rgb565_to_lv(t.text_muted);
   g_panel  = rgb565_to_lv(t.menu_bg);
   g_meter  = rgb565_to_lv(t.smeter_bar);
@@ -148,8 +179,15 @@ static void uiApplyTheme()
   lv_obj_set_style_text_color(s_lblSig, g_muted, 0);
   lv_obj_set_style_text_color(s_sideTitle, g_accent, 0);
   lv_obj_set_style_text_color(s_sideValue, g_text, 0);
-  lv_obj_set_style_bg_color(s_meter, g_panel, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(s_meter, g_meter, LV_PART_INDICATOR);
+  lv_obj_set_style_text_color(s_lblMin, g_muted, 0);
+  lv_obj_set_style_text_color(s_lblMax, g_muted, 0);
+  for(auto o : s_lblScale) lv_obj_set_style_text_color(o, g_muted, 0);
+  for(int i = 0; i < CELLS; i++) {
+    lv_obj_set_style_bg_color(s_cellCap[i], g_panel, 0);
+    lv_obj_set_style_bg_color(s_cellVal[i], g_panel, 0);
+    lv_obj_set_style_text_color(s_cellCap[i], g_muted, 0);
+    lv_obj_set_style_text_color(s_cellVal[i], g_text, 0);
+  }
   lvgl_port_unlock();
 }
 
@@ -284,46 +322,63 @@ static void buildScreen()
   lv_obj_remove_style_all(s_main);
   lv_obj_set_size(s_main, PANEL_W, PANEL_H - TOP_H);
   lv_obj_align(s_main, LV_ALIGN_TOP_LEFT, 0, TOP_H);
+  lv_obj_clear_flag(s_main, LV_OBJ_FLAG_SCROLLABLE);   // the canvas is wider than the narrow main
 
-  s_lblMode = mkLabel(s_main, &lv_font_montserrat_20, g_bg);
+  // Instrument canvas first, so that all labels are drawn above it.
+  s_insBuf = (uint16_t *)heap_caps_malloc(PANEL_W * INS_H * 2, MALLOC_CAP_SPIRAM);
+  if(s_insBuf) {
+    s_ins = lv_canvas_create(s_main);
+    lv_canvas_set_buffer(s_ins, s_insBuf, PANEL_W, INS_H, LV_COLOR_FORMAT_RGB565);
+    lv_obj_set_pos(s_ins, 0, INS_Y);
+    lv_canvas_fill_bg(s_ins, g_bg, LV_OPA_COVER);
+  }
+
+  s_lblMode = mkLabel(s_main, &lv_font_montserrat_16, g_bg);
   lv_obj_set_style_bg_color(s_lblMode, g_accent, 0);
   lv_obj_set_style_bg_opa(s_lblMode, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(s_lblMode, 4, 0);
-  lv_obj_set_style_pad_hor(s_lblMode, 6, 0);
-  lv_obj_set_style_pad_ver(s_lblMode, 1, 0);
+  lv_obj_set_style_pad_hor(s_lblMode, 5, 0);
   lv_label_set_text(s_lblMode, "FM");
-  lv_obj_align(s_lblMode, LV_ALIGN_TOP_LEFT, 2, 2);
-
-  s_lblFreq = mkLabel(s_main, &lv_font_orbitron_54, g_text);
-  lv_label_set_text(s_lblFreq, "----");
-  lv_obj_align(s_lblFreq, LV_ALIGN_CENTER, -16, -8);   // shifted left to leave room for unit
-
-  s_lblUnit = mkLabel(s_main, &lv_font_montserrat_16, g_muted);
-  lv_label_set_text(s_lblUnit, "MHz");
-  lv_obj_align_to(s_lblUnit, s_lblFreq, LV_ALIGN_OUT_BOTTOM_RIGHT, 0, 1);
+  lv_obj_set_pos(s_lblMode, 2, 1);
 
   s_lblStn = mkLabel(s_main, &lv_font_montserrat_16, g_accent);
   lv_label_set_long_mode(s_lblStn, LV_LABEL_LONG_DOT);
-  lv_obj_set_width(s_lblStn, PANEL_W - MAIN_X - 6);
-  lv_obj_set_style_text_align(s_lblStn, LV_TEXT_ALIGN_CENTER, 0);
-  lv_obj_align(s_lblStn, LV_ALIGN_CENTER, 0, 30);
+  lv_label_set_text(s_lblStn, "");
 
-  // Signal readout (S-units + SNR), just above the meter.
+  // Signal readout (S-units, RSSI, SNR), top right.
   s_lblSig = mkLabel(s_main, &lv_font_montserrat_14, g_muted);
   lv_label_set_text(s_lblSig, "");
-  lv_obj_align(s_lblSig, LV_ALIGN_BOTTOM_LEFT, 2, -16);
 
-  s_meter = lv_bar_create(s_main);
-  lv_obj_set_size(s_meter, PANEL_W - MAIN_X - 8, 9);
-  lv_obj_align(s_meter, LV_ALIGN_BOTTOM_MID, 0, -3);
-  lv_bar_set_range(s_meter, 0, 16);   // getStrength() 1..17 (10=S9, 17=>S9+60)
-  lv_bar_set_value(s_meter, 0, LV_ANIM_OFF);
-  lv_obj_set_style_radius(s_meter, 5, LV_PART_MAIN);
-  lv_obj_set_style_bg_color(s_meter, g_panel, LV_PART_MAIN);
-  lv_obj_set_style_radius(s_meter, 5, LV_PART_INDICATOR);
-  lv_obj_set_style_bg_color(s_meter, lv_color_hex(0x2fe36a), LV_PART_INDICATOR);
-  lv_obj_set_style_bg_grad_color(s_meter, lv_color_hex(0xffc23d), LV_PART_INDICATOR);
-  lv_obj_set_style_bg_grad_dir(s_meter, LV_GRAD_DIR_HOR, LV_PART_INDICATOR);
+  s_lblFreq = mkLabel(s_main, &lv_font_orbitron_54, g_text);
+  lv_label_set_text(s_lblFreq, "----");
+
+  s_lblUnit = mkLabel(s_main, &lv_font_montserrat_16, g_muted);
+  lv_label_set_text(s_lblUnit, "MHz");
+
+  s_lblMin = mkLabel(s_main, &lv_font_montserrat_14, g_muted);
+  lv_label_set_text(s_lblMin, "");
+  s_lblMax = mkLabel(s_main, &lv_font_montserrat_14, g_muted);
+  lv_label_set_text(s_lblMax, "");
+  for(int i = 0; i < 8; i++) {
+    s_lblScale[i] = mkLabel(s_main, &lv_font_montserrat_14, g_muted);
+    lv_label_set_text(s_lblScale[i], SCALE_TXT[i]);
+  }
+
+  static const char *const caps[CELLS] = {"STEP", "BW", "AGC", "VOL"};
+  for(int i = 0; i < CELLS; i++) {
+    s_cellCap[i] = mkLabel(s_main, &lv_font_montserrat_14, g_muted);
+    s_cellVal[i] = mkLabel(s_main, &lv_font_montserrat_14, g_text);
+    lv_obj_t *pair[2] = { s_cellCap[i], s_cellVal[i] };
+    for(auto o : pair) {
+      lv_label_set_long_mode(o, LV_LABEL_LONG_CLIP);
+      lv_obj_set_height(o, 16);
+      lv_obj_set_style_text_align(o, LV_TEXT_ALIGN_CENTER, 0);
+      lv_obj_set_style_bg_color(o, g_panel, 0);
+      lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    }
+    lv_label_set_text(s_cellCap[i], caps[i]);
+    lv_label_set_text(s_cellVal[i], "");
+  }
 
   // --- Bandscope: full-area spectrum canvas (hidden until CMD_SCAN) ---
   s_wf = (uint8_t *)heap_caps_malloc(WF_ROWS * SCOPE_W, MALLOC_CAP_SPIRAM);
@@ -465,6 +520,20 @@ void uiScanBusy()
   lvgl_port_unlock();
 }
 
+// Put the screen back after a sweep that did not come from the device's Scan mode
+// (web page). In Scan mode the next uiTick() repaints the bandscope itself.
+void uiScanDone()
+{
+  if(!s_scope) return;
+  lvgl_port_lock(0);
+  lv_obj_add_flag(s_scopeBusy, LV_OBJ_FLAG_HIDDEN);
+  if(s_scopeGen == -1) {
+    uiScopeShow(false);
+    lv_obj_clear_flag(s_main, LV_OBJ_FLAG_HIDDEN);
+  }
+  lvgl_port_unlock();
+}
+
 // Boot splash: branded logo shown on top until the radio is ready. Created last so it is the
 // top-most layer; hidden by uiTick() after a short minimum time.
 static void buildSplash(lv_obj_t *scr)
@@ -565,20 +634,115 @@ void uiMenuValue(const char *title, const char *value)
   lvgl_port_unlock();
 }
 
-// VFO-mode sidebar: show current Step / Bandwidth / AGC / Volume + signal.
-static void uiSideInfo()
+// ---- Main screen instruments ----
+
+static void insRect(int x, int y, int w, int h, lv_color_t c)
 {
-  static char r[MENU_ROWS][18];
-  const Step *st = getCurrentStep();
-  const Bandwidth *bw = getCurrentBandwidth();
-  snprintf(r[0], 18, "Step %.10s", st ? st->desc : "");
-  snprintf(r[1], 18, "BW %.11s", bw ? bw->desc : "");
-  if(!agcNdx && !agcIdx) snprintf(r[2], 18, "AGC On");
-  else                   snprintf(r[2], 18, "Att %d", agcNdx);
-  snprintf(r[3], 18, "Vol %d", volume);
-  snprintf(r[4], 18, "S %u  N %u", (unsigned)rssi, (unsigned)snr);
-  const char *rows[MENU_ROWS] = { r[0], r[1], r[2], r[3], r[4] };
-  uiMenuRows("Info", rows, MENU_ROWS, -1);
+  const uint16_t px = lv_color_to_u16(c);
+  for(int j = y < 0 ? 0 : y; j < y + h && j < INS_H; j++)
+    for(int i = x < 0 ? 0 : x; i < x + w && i < PANEL_W; i++)
+      s_insBuf[j * PANEL_W + i] = px;
+}
+
+// Width of the S-meter: the history graph takes the right side only in the full-width VFO.
+static int meterWidth() { return s_mainW == PANEL_W ? s_mainW - HIST_N * 2 - 20 : s_mainW - 16; }
+
+// Redraw band scale, S-meter and history. Caller holds the LVGL lock.
+static void drawInstruments()
+{
+  if(!s_ins) return;
+  insRect(0, 0, PANEL_W, INS_H, g_bg);
+
+  // Band scale with the tuning position
+  const Band *band = getCurrentBand();
+  const int x0 = 56, len = s_mainW - 2 * x0;
+  insRect(x0, 9, len, 1, g_muted);
+  for(int i = 0; i <= 20; i++) {
+    int h = i % 5 ? 3 : 7;
+    insRect(x0 + i * (len - 1) / 20, 9 - h, 1, h, g_muted);
+  }
+  int span = (int)band->maximumFreq - (int)band->minimumFreq;
+  int pos = span > 0 ? ((int)currentFrequency - (int)band->minimumFreq) * (len - 1) / span : 0;
+  if(pos < 0) pos = 0; else if(pos > len - 1) pos = len - 1;
+  insRect(x0 + pos - 1, 0, 3, 14, g_accent);
+
+  // Segmented S-meter: theme colour up to S9, amber then red above it
+  const int lit = getStrength(rssi) - 1;
+  const int mw = meterWidth();
+  const lv_color_t off = lv_color_mix(g_muted, g_bg, 60);
+  for(int i = 0; i < SEGS; i++) {
+    lv_color_t on = i < 9 ? g_meter : lv_color_hex(i < 13 ? 0xffc23d : 0xff4d4d);
+    int a = i * mw / SEGS, b = (i + 1) * mw / SEGS;
+    insRect(4 + a, 21, b - a - 2, 13, i < lit ? on : off);
+  }
+
+  // Signal history, newest on the right
+  if(s_mainW != PANEL_W) return;
+  const int hx = s_mainW - HIST_N * 2 - 4, hh = 28;
+  int mx = 30;
+  for(int i = 0; i < HIST_N; i++) if(s_hist[i] > mx) mx = s_hist[i];
+  insRect(hx, 21, HIST_N * 2, hh, lv_color_mix(g_panel, g_bg, 160));
+  for(int i = 0; i < HIST_N; i++) {
+    int h = s_hist[i] * hh / mx;
+    insRect(hx + i * 2, 21 + hh - h, 2, h, g_meter);
+  }
+}
+
+static void sampleSignal()
+{
+  if(millis() - s_histAt < HIST_MS) return;
+  s_histAt = millis();
+  memmove(s_hist, s_hist + 1, HIST_N - 1);
+  s_hist[HIST_N - 1] = rssi;
+  lvgl_port_lock(0);
+  drawInstruments();
+  if(s_ins) lv_obj_invalidate(s_ins);
+  lvgl_port_unlock();
+}
+
+// Place everything for the current main area width. Caller holds the LVGL lock.
+static void layoutMain()
+{
+  const bool full = s_mainW == PANEL_W;
+
+  // Signal readout on the right, station name fills the space up to it
+  lv_obj_update_layout(s_main);
+  const int sigW = lv_obj_get_width(s_lblSig);
+  lv_obj_set_pos(s_lblSig, s_mainW - sigW - 4, 3);
+  lv_obj_set_pos(s_lblStn, 50, 1);
+  lv_obj_set_size(s_lblStn, s_mainW - 50 - sigW - 10, 19);
+
+  // Frequency: the big font unless it does not fit (menu open, or long SSB readouts)
+  lv_obj_set_style_text_font(s_lblFreq, &lv_font_orbitron_54, 0);
+  lv_obj_update_layout(s_main);
+  const int unitW = lv_obj_get_width(s_lblUnit) + 6;
+  const bool big = lv_obj_get_width(s_lblFreq) + unitW <= s_mainW - 4;
+  if(!big) {
+    lv_obj_set_style_text_font(s_lblFreq, &lv_font_orbitron_34, 0);
+    lv_obj_update_layout(s_main);
+  }
+  lv_obj_set_pos(s_lblFreq, (s_mainW - lv_obj_get_width(s_lblFreq) - unitW) / 2, big ? 21 : 28);
+  lv_obj_align_to(s_lblUnit, s_lblFreq, LV_ALIGN_OUT_RIGHT_BOTTOM, 6, 2);
+
+  lv_obj_set_pos(s_lblMin, 2, INS_Y + 1);
+  lv_obj_align(s_lblMax, LV_ALIGN_TOP_RIGHT, -2, INS_Y + 1);
+
+  const int mw = meterWidth();
+  for(int i = 0; i < 8; i++) {
+    int cx = 4 + SCALE_SEG[i] * mw / SEGS - mw / SEGS / 2;
+    lv_obj_set_pos(s_lblScale[i], cx - lv_obj_get_width(s_lblScale[i]) / 2, INS_Y + 34);
+    // "+20 +40 +60" run together: full width keeps +20 and +60, the narrow meter only +40
+    if(full ? i == 6 : (i >= 5 && i != 6)) lv_obj_add_flag(s_lblScale[i], LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_clear_flag(s_lblScale[i], LV_OBJ_FLAG_HIDDEN);
+  }
+
+  const int cw = s_mainW / CELLS;
+  for(int i = 0; i < CELLS; i++) {
+    lv_obj_set_pos(s_cellCap[i], i * cw + 1, 114);
+    lv_obj_set_pos(s_cellVal[i], i * cw + 1, 130);
+    lv_obj_set_width(s_cellCap[i], cw - 2);
+    lv_obj_set_width(s_cellVal[i], cw - 2);
+  }
 }
 
 bool uiInit()
@@ -642,6 +806,45 @@ void uiWake()
   lvgl_port_unlock();
 }
 
+// The panel is write-only, so the picture is rendered again by LVGL instead of read back.
+uint8_t *uiScreenshot(size_t *size)
+{
+  const uint32_t head = 66;                                   // BMP headers + RGB565 masks
+  const uint32_t stride = PANEL_W * 2, data = stride * PANEL_H; // a multiple of 4, as BMP needs
+  if(!s_disp) return nullptr;
+  uint8_t *px  = (uint8_t *)heap_caps_aligned_alloc(64, data, MALLOC_CAP_SPIRAM);
+  uint8_t *bmp = (uint8_t *)heap_caps_malloc(head + data, MALLOC_CAP_SPIRAM);
+  bool ok = false;
+
+  if(px && bmp && lvgl_port_lock(2000)) {
+    lv_draw_buf_t db;
+    ok = lv_draw_buf_init(&db, PANEL_W, PANEL_H, LV_COLOR_FORMAT_RGB565, stride, px, data) == LV_RESULT_OK
+      && lv_snapshot_take_to_draw_buf(lv_screen_active(), LV_COLOR_FORMAT_RGB565, &db) == LV_RESULT_OK
+      && db.header.w == PANEL_W && db.header.h == PANEL_H && db.header.stride == stride;
+    lvgl_port_unlock();
+  }
+  if(ok) {
+    auto put32 = [&](int at, uint32_t v) { for(int i = 0; i < 4; i++) bmp[at + i] = v >> (8 * i); };
+    memset(bmp, 0, head);
+    bmp[0] = 'B'; bmp[1] = 'M';
+    put32(2, head + data);
+    put32(10, head);
+    put32(14, 40);
+    put32(18, PANEL_W);
+    put32(22, (uint32_t)-PANEL_H);   // negative height: rows go from the top
+    bmp[26] = 1; bmp[28] = 16;       // planes, bits per pixel
+    put32(30, 3);                    // BI_BITFIELDS
+    put32(34, data);
+    put32(54, 0xF800); put32(58, 0x07E0); put32(62, 0x001F);
+    memcpy(bmp + head, px, data);
+    *size = head + data;
+  }
+  free(px);
+  ESP_LOGI(TAG, "screenshot %s, free stack %u", ok ? "ok" : "failed", (unsigned)uxTaskGetStackHighWaterMark(NULL));
+  if(!ok) { free(bmp); return nullptr; }
+  return bmp;
+}
+
 static const char *battSymbol(float v)
 {
   if(v > 4.3f)  return LV_SYMBOL_CHARGE;   // USB powered
@@ -691,7 +894,9 @@ void uiTick(bool redraw)
     }
   }
 
-  if(!redraw) return;   // esp_lvgl_port task handles rendering; only push new values
+  if(!uiScanMode()) sampleSignal();   // history moves even when nothing else changes
+
+  if(!redraw) return;   //esp_lvgl_port task handles rendering; only push new values
 
   // Re-theme the whole UI when the user changes the Theme setting.
   static uint8_t lastTheme = 0xFF;
@@ -767,12 +972,6 @@ void uiTick(bool redraw)
   const char *station = getStationName();
   if(!station) station = "";
 
-  // Signal strength as S-units (getStrength: 1..17, 10=S9).
-  int strength = getStrength(rssi);
-  char sval[24];
-  if(strength <= 10) snprintf(sval, sizeof(sval), "S%d   SNR %u", strength - 1, (unsigned)snr);
-  else               snprintf(sval, sizeof(sval), "S9+%d   SNR %u", (strength - 10) * 10, (unsigned)snr);
-
   float vbat = batteryMonitor();
   char stat[80];
   snprintf(stat, sizeof(stat), "%s%s%s%.2fV %s",
@@ -790,31 +989,54 @@ void uiTick(bool redraw)
   lv_label_set_text(s_lblStn, station);
   lv_label_set_text(s_lblStat, stat);
   lv_label_set_text(s_lblClock, clk ? clk : "");
-  lv_label_set_text(s_lblSig, sval);
-  lv_bar_set_value(s_meter, strength - 1, LV_ANIM_ON);
-  lv_obj_align(s_lblMode, LV_ALIGN_TOP_LEFT, 2, 2);
   lv_obj_align(s_lblStat, LV_ALIGN_RIGHT_MID, -6, 0);
   lvgl_port_unlock();
 
   // ---- Sidebar appears only while a menu/setting is active ----
   bool menuActive = uiRenderMenu();   // paints the sidebar if active
 
+  // Signal strength as S-units (getStrength: 1..17, 10=S9).
+  int strength = getStrength(rssi);
+  char sunit[16];
+  if(strength <= 10) snprintf(sunit, sizeof(sunit), "S%d", strength - 1);
+  else               snprintf(sunit, sizeof(sunit), "S9+%d", (strength - 10) * 10);
+  char sval[56];
+  if(menuActive) snprintf(sval, sizeof(sval), "%s N%u", sunit, (unsigned)snr);
+  else           snprintf(sval, sizeof(sval), "%s  %udBuV  SNR %u", sunit, (unsigned)rssi, (unsigned)snr);
+
+  char fmin[16] = "", fmax[16] = "";
+  if(band) {
+    uiFmtFreq(fmin, sizeof(fmin), band->minimumFreq);
+    uiFmtFreq(fmax, sizeof(fmax), band->maximumFreq);
+  }
+
+  const Step *st = getCurrentStep();
+  const Bandwidth *bw = getCurrentBandwidth();
+  const bool agcOn = !agcNdx && !agcIdx;
+  char att[8], vol[8];
+  snprintf(att, sizeof(att), "%d", agcNdx);
+  snprintf(vol, sizeof(vol), "%u", (unsigned)volume);
+
   lvgl_port_lock(0);
+  s_mainW = menuActive ? PANEL_W - MAIN_X : PANEL_W;
   if(menuActive) {
     lv_obj_clear_flag(s_side, LV_OBJ_FLAG_HIDDEN);
     lv_obj_align(s_main, LV_ALIGN_TOP_LEFT, MAIN_X, TOP_H);
-    lv_obj_set_size(s_main, PANEL_W - MAIN_X, PANEL_H - TOP_H);
-    lv_obj_set_style_text_font(s_lblFreq, &lv_font_orbitron_34, 0);  // smaller: fits narrow main
   } else {
     lv_obj_add_flag(s_side, LV_OBJ_FLAG_HIDDEN);
     lv_obj_align(s_main, LV_ALIGN_TOP_LEFT, 0, TOP_H);
-    lv_obj_set_size(s_main, PANEL_W, PANEL_H - TOP_H);
-    lv_obj_set_style_text_font(s_lblFreq, &lv_font_orbitron_54, 0);  // full-size in the VFO
   }
-  // Re-center the frequency block within the (possibly resized) main area.
-  lv_obj_align(s_lblFreq, LV_ALIGN_CENTER, 0, -6);
-  lv_obj_align(s_lblStn, LV_ALIGN_CENTER, 0, 32);
-  lv_obj_align(s_meter, LV_ALIGN_BOTTOM_MID, 0, -3);
-  lv_obj_align_to(s_lblUnit, s_lblFreq, LV_ALIGN_OUT_BOTTOM_RIGHT, 0, 1);
+  lv_obj_set_size(s_main, s_mainW, PANEL_H - TOP_H);
+  lv_label_set_text(s_lblSig, sval);
+  lv_label_set_text(s_lblMin, fmin);
+  lv_label_set_text(s_lblMax, fmax);
+  lv_label_set_text(s_cellVal[0], st ? st->desc : "");
+  lv_label_set_text(s_cellVal[1], bw ? bw->desc : "");
+  lv_label_set_text(s_cellCap[2], agcOn ? "AGC" : "ATT");
+  lv_label_set_text(s_cellVal[2], agcOn ? "ON" : att);
+  lv_label_set_text(s_cellVal[3], vol);
+  layoutMain();
+  drawInstruments();
+  if(s_ins) lv_obj_invalidate(s_ins);
   lvgl_port_unlock();
 }
